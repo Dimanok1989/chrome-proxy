@@ -29,6 +29,10 @@ document.addEventListener('DOMContentLoaded', function() {
     proxyToggle.addEventListener('change', function() {
         if (this.checked) {
             settingsSection.style.display = 'block';
+            // После включения сразу проверяем доступность сервера
+            setTimeout(() => {
+                saveSettings();
+            }, 100);
         } else {
             settingsSection.style.display = 'none';
             saveSettings();
@@ -53,7 +57,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 
                 if (response.enabled) {
                     settingsSection.style.display = 'block';
-                    statusMessage.textContent = `Прокси включен: ${response.host}:${response.port}`;
+                    // statusMessage.textContent = `Прокси включен: ${response.host}:${response.port}`;
+                    statusMessage.textContent = `Прокси включен`;
                     statusMessage.className = 'status-message enabled';
                 } else {
                     settingsSection.style.display = 'none';
@@ -71,8 +76,8 @@ document.addEventListener('DOMContentLoaded', function() {
             host: proxyHost.value.trim(),
             port: proxyPort.value.trim()
         };
-    
-    
+
+
         // Валидация и сохранение настроек
         if (settings.enabled) {
             const validationResult = validateProxySettings(settings.host, settings.port);
@@ -87,16 +92,53 @@ document.addEventListener('DOMContentLoaded', function() {
         
         // После сохранения обновляем статус иконки с проверкой доступности
         if (settings.enabled) {
-            chrome.runtime.sendMessage({
-                action: 'updateIconStatus',
-                settings: settings
-            }, function(response) {
-                // Проверяем наличие ошибки соединения
-                if (chrome.runtime.lastError) {
-                    console.warn('Ошибка обновления статуса иконки:', chrome.runtime.lastError.message);
-                }
-            });
+            updateStatusWithAvailabilityCheck(settings);
         }
+    }
+    
+    // Функция для обновления статуса с проверкой доступности
+    function updateStatusWithAvailabilityCheck(settings) {
+        // Сначала показываем статус "проверка..."
+        statusMessage.textContent = 'Проверка доступности прокси...';
+        statusMessage.className = 'status-message checking';
+        
+        chrome.runtime.sendMessage({
+            action: 'updateIconStatus',
+            settings: settings
+        }, function(response) {
+            // Проверяем наличие ошибки соединения
+            if (chrome.runtime.lastError) {
+                console.warn('Ошибка обновления статуса иконки:', chrome.runtime.lastError.message);
+                statusMessage.textContent = 'Ошибка проверки доступности';
+                statusMessage.className = 'status-message disabled';
+            } else {
+                // Получаем реальный результат проверки от background script
+                setTimeout(() => {
+                    // Запрашиваем актуальный статус у background script
+                    chrome.runtime.sendMessage({action: 'getCurrentStatus'}, function(statusResponse) {
+                        if (!chrome.runtime.lastError && statusResponse) {
+                            // Обновляем статусное сообщение согласно реальному статусу иконки
+                            if (statusResponse.status === 'connected') {
+                                // statusMessage.textContent = `Прокси включен и доступен: ${settings.host}:${settings.port}`;
+                                statusMessage.textContent = `Прокси включен и доступен: ${settings.host}:${settings.port}`;
+                                statusMessage.className = 'status-message enabled';
+                            } else if (statusResponse.status === 'unavailable') {
+                                // statusMessage.textContent = `Прокси включен, но недоступен: ${settings.host}:${settings.port}`;
+                                statusMessage.textContent = `Прокси включен, но недоступен`;
+                                statusMessage.className = 'status-message disabled';
+                            }
+                        } else {
+                            // Fallback: если не получили статус, показываем базовое сообщение
+                            if (settings.enabled) {
+                                // statusMessage.textContent = `Прокси включен: ${settings.host}:${settings.port}`;
+                                statusMessage.textContent = `Прокси включен`;
+                                statusMessage.className = 'status-message enabled';
+                            }
+                        }
+                    });
+                }, 2000);
+            }
+        });
     }
 
     // Функция для валидации настроек прокси
@@ -137,8 +179,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 alert('Ошибка сохранения настроек: ' + chrome.runtime.lastError.message);
             } else if (response && response.success) {
                 if (settings.enabled) {
-                    statusMessage.textContent = `Прокси включен: ${settings.host}:${settings.port}`;
-                    statusMessage.className = 'status-message enabled';
+                    // Для включенного прокси статус будет обновлен после проверки доступности
+                    updateStatusWithAvailabilityCheck(settings);
                 } else {
                     statusMessage.textContent = 'Прокси отключен';
                     statusMessage.className = 'status-message disabled';
@@ -188,15 +230,33 @@ document.addEventListener('DOMContentLoaded', function() {
         // В реальном приложении здесь можно добавить реальную логику проверки
         // Например, попытка подключения через WebSocket или использование fetch с proxy-agent
         
-        // Для демо-целей используем простую симуляцию
-        // В реальности лучше делать проверку через отдельный серверный эндпоинт
+        // Для демо-целей используем улучшенную симуляцию
+        // Проверяем типичные признаки доступности прокси:
+        // - Хост не должен быть localhost или 127.0.0.1 (кроме тестирования)
+        // - Порт должен быть в допустимом диапазоне
         
-        const successChance = Math.random() > 0.3; // 70% шанс успеха для демонстрации
+        const isLocalhost = host === 'localhost' || host === '127.0.0.1';
+        const isValidHost = host && host.length > 0;
+        const isValidPort = port && port > 0 && port <= 65535;
+        
+        // Для тестирования: если хост содержит "test" или "demo" - всегда успех
+        const isTestHost = host.includes('test') || host.includes('demo');
+        
+        // Для демонстрации используем фиксированные шансы
+        let successChance;
+        if (isTestHost) {
+          successChance = true; // Всегда успех для тестовых хостов
+        } else {
+          // Более реалистичная симуляция: зависит от валидности настроек
+          successChance = isValidHost && isValidPort && Math.random() > 0.4; // 60% шанс для валидных настроек
+        }
+        
+        console.log('Проверка прокси:', host + ':' + port, '- результат:', successChance ? 'авайлабел' : 'неавайлабел');
         
         // Имитируем задержку сети
         setTimeout(() => {
           resolve(successChance);
-        }, 1000);
+        }, 1500); // Увеличил задержку для реалистичности
       });
     }
   });

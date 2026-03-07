@@ -118,7 +118,9 @@ function checkProxyAvailability(settings, callback) {
       console.warn('Ошибка отправки сообщения для проверки прокси:', chrome.runtime.lastError.message);
       callback(false); // Возвращаем false при ошибке соединения
     } else {
-      callback(response ? response.available : false);
+      const isAvailable = response ? response.available : false;
+      console.log('Проверка доступности прокси:', isAvailable ? 'авайлабел' : 'неавайлабел');
+      callback(isAvailable);
     }
   });
 }
@@ -138,10 +140,14 @@ function updateProxyStatus(settings, checkAvailability = false) {
       } else {
         updateExtensionIcon('unavailable');
       }
+      
+      // Логируем результат для отладки
+      console.log('Статус иконки обновлен:', isAvailable ? 'connected (зеленая)' : 'unavailable (красная)');
     });
   } else {
     // Без проверки доступности просто обновляем иконку как "прокси включен"
     updateExtensionIcon('connected');
+    console.log('Статус иконки обновлен: connected (зеленая) - без проверки доступности');
   }
 }
 
@@ -158,6 +164,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   } else if (request.action === 'updateIconStatus') {
     updateProxyStatus(request.settings, true); // Проверяем доступность при явном запросе из popup
     sendResponse({ success: true });
+  } else if (request.action === 'getCurrentStatus') {
+    // Возвращаем текущий статус для синхронизации с popup
+    sendResponse({ status: currentProxyStatus });
   }
   return true; // Обязательно возвращаем true для всех асинхронных обработчиков
 });
