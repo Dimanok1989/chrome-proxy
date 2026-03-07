@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Popup Test</title>
+    <style>
+        body {
+            width: 400px;
+            margin: 0;
+            padding: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f0f0f0;
+        }
+        
+        .test-area {
+            padding: 50px;
+            text-align: center;
+            color: #666;
+        }
+        
+        .popup-container {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.2);
+            width: 300px;
+            z-index: 1000;
+        }
+        
+        .popup-container h3 {
+            margin-top: 0;
+            color: #333;
+        }
+        
+        button {
+            padding: 8px 16px;
+            margin: 5px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+    <div class="test-area">
+        <h2>Тестирование закрытия Popup при клике вне зоны</h2>
+        <p>Кликните вне серого прямоуголька ниже, чтобы проверить закрытие popup</p>
+        <div class="popup-container">
+            <h3>Тестовый Popup</h3>
+            <p>Этот popup должен закрываться только при клике вне его области</p>
+            <button onclick="alert('Клик внутри popup - popup не закроется')">Кнопка внутри</button>
+        </div>
+    </div>
+
+    <script>
+        // Логика закрытия popup при клике вне его области
+        document.addEventListener('click', function(event) {
+            const popup = document.querySelector('.popup-container');
+            if (!popup.contains(event.target)) {
+                alert('Клик вне popup - popup закрывается');
+                // В реальном расширении: window.close()
+            }
+        });
+
+        // Предотвращение закрытия при клике внутри popup
+        const popup = document.querySelector('.popup-container');
+        popup.addEventListener('click', function(event) {
+            event.stopPropagation();
+        });
+    </script>
+</body>
+</html>

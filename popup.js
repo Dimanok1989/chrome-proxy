@@ -41,7 +41,12 @@ document.addEventListener('DOMContentLoaded', function() {
     // Загрузка настроек из хранилища
     function loadSettings() {
         chrome.runtime.sendMessage({action: 'loadSettings'}, function(response) {
-            if (response) {
+            // Проверяем наличие ошибки соединения
+            if (chrome.runtime.lastError) {
+                console.warn('Ошибка загрузки настроек:', chrome.runtime.lastError.message);
+                statusMessage.textContent = 'Ошибка загрузки настроек';
+                statusMessage.className = 'status-message disabled';
+            } else if (response) {
                 proxyToggle.checked = response.enabled;
                 proxyHost.value = response.host || '';
                 proxyPort.value = response.port || '';
@@ -66,8 +71,8 @@ document.addEventListener('DOMContentLoaded', function() {
             host: proxyHost.value.trim(),
             port: proxyPort.value.trim()
         };
-
-
+    
+    
         // Валидация и сохранение настроек
         if (settings.enabled) {
             const validationResult = validateProxySettings(settings.host, settings.port);
@@ -79,6 +84,19 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         
         saveSettingsToStorage(settings);
+        
+        // После сохранения обновляем статус иконки с проверкой доступности
+        if (settings.enabled) {
+            chrome.runtime.sendMessage({
+                action: 'updateIconStatus',
+                settings: settings
+            }, function(response) {
+                // Проверяем наличие ошибки соединения
+                if (chrome.runtime.lastError) {
+                    console.warn('Ошибка обновления статуса иконки:', chrome.runtime.lastError.message);
+                }
+            });
+        }
     }
 
     // Функция для валидации настроек прокси
@@ -113,7 +131,11 @@ document.addEventListener('DOMContentLoaded', function() {
             action: 'saveSettings',
             settings: settings
         }, function(response) {
-            if (response && response.success) {
+            // Проверяем наличие ошибки соединения
+            if (chrome.runtime.lastError) {
+                console.warn('Ошибка сохранения настроек:', chrome.runtime.lastError.message);
+                alert('Ошибка сохранения настроек: ' + chrome.runtime.lastError.message);
+            } else if (response && response.success) {
                 if (settings.enabled) {
                     statusMessage.textContent = `Прокси включен: ${settings.host}:${settings.port}`;
                     statusMessage.className = 'status-message enabled';

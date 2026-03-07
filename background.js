@@ -113,25 +113,36 @@ function checkProxyAvailability(settings, callback) {
     action: 'checkProxyAvailability',
     settings: settings
   }, (response) => {
-    callback(response ? response.available : false);
+    // Проверяем наличие ошибки соединения
+    if (chrome.runtime.lastError) {
+      console.warn('Ошибка отправки сообщения для проверки прокси:', chrome.runtime.lastError.message);
+      callback(false); // Возвращаем false при ошибке соединения
+    } else {
+      callback(response ? response.available : false);
+    }
   });
 }
 
 // Функция для проверки и обновления статуса
-function updateProxyStatus(settings) {
+function updateProxyStatus(settings, checkAvailability = false) {
   if (!settings.enabled || !settings.host || !settings.port) {
     updateExtensionIcon('disabled');
     return;
   }
   
-  // Проверяем доступность прокси
-  checkProxyAvailability(settings, (isAvailable) => {
-    if (isAvailable) {
-      updateExtensionIcon('connected');
-    } else {
-      updateExtensionIcon('unavailable');
-    }
-  });
+  if (checkAvailability) {
+    // Проверяем доступность прокси только если явно запрошено (только из popup)
+    checkProxyAvailability(settings, (isAvailable) => {
+      if (isAvailable) {
+        updateExtensionIcon('connected');
+      } else {
+        updateExtensionIcon('unavailable');
+      }
+    });
+  } else {
+    // Без проверки доступности просто обновляем иконку как "прокси включен"
+    updateExtensionIcon('connected');
+  }
 }
 
 // Обработчик сообщений от popup
@@ -145,7 +156,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     loadProxySettings(sendResponse);
     return true; // Асинхронный ответ
   } else if (request.action === 'updateIconStatus') {
-    updateProxyStatus(request.settings);
+    updateProxyStatus(request.settings, true); // Проверяем доступность при явном запросе из popup
     sendResponse({ success: true });
   }
   return true; // Обязательно возвращаем true для всех асинхронных обработчиков
@@ -155,7 +166,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 chrome.runtime.onStartup.addListener(() => {
   loadProxySettings((settings) => {
     applyProxySettings(settings);
-    updateProxyStatus(settings);
+    updateProxyStatus(settings, false); // Без проверки доступности при запуске системы
   });
 });
 
@@ -163,6 +174,6 @@ chrome.runtime.onStartup.addListener(() => {
 chrome.runtime.onInstalled.addListener(() => {
   loadProxySettings((settings) => {
     applyProxySettings(settings);
-    updateProxyStatus(settings);
+    updateProxyStatus(settings, false); // Без проверки доступности при установке расширения
   });
 });
