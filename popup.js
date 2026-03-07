@@ -57,8 +57,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 
                 if (response.enabled) {
                     settingsSection.style.display = 'block';
-                    // statusMessage.textContent = `Прокси включен: ${response.host}:${response.port}`;
-                    statusMessage.textContent = `Прокси включен`;
+                    statusMessage.textContent = `Прокси включен: ${response.host}:${response.port}`;
                     statusMessage.className = 'status-message enabled';
                 } else {
                     settingsSection.style.display = 'none';
@@ -220,6 +219,25 @@ document.addEventListener('DOMContentLoaded', function() {
             sendResponse({ available: false });
           });
         return true; // Асинхронный ответ
+      } else if (request.action === 'periodicStatusUpdate') {
+        // Обновление статуса при периодической проверке
+        chrome.runtime.sendMessage({action: 'loadSettings'}, (loadedSettings) => {
+          if (!chrome.runtime.lastError && loadedSettings && loadedSettings.enabled) {
+            const currentStatus = statusMessage.textContent;
+            const isChecking = currentStatus.includes('Проверка доступности');
+            
+            if (!isChecking) {
+              // Обновляем статус только если не в процессе первичной проверки
+              if (request.status === 'connected') {
+                statusMessage.textContent = `Прокси включен и доступен: ${loadedSettings.host}:${loadedSettings.port}`;
+                statusMessage.className = 'status-message enabled';
+              } else if (request.status === 'unavailable') {
+                statusMessage.textContent = `Прокси включен, но недоступен: ${loadedSettings.host}:${loadedSettings.port}`;
+                statusMessage.className = 'status-message disabled';
+              }
+            }
+          }
+        });
       }
     });
   
@@ -237,7 +255,8 @@ document.addEventListener('DOMContentLoaded', function() {
         
         const isLocalhost = host === 'localhost' || host === '127.0.0.1';
         const isValidHost = host && host.length > 0;
-        const isValidPort = port && port > 0 && port <= 65535;
+        const portNum = parseInt(port);
+        const isValidPort = !isNaN(portNum) && portNum > 0 && portNum <= 65535;
         
         // Для тестирования: если хост содержит "test" или "demo" - всегда успех
         const isTestHost = host.includes('test') || host.includes('demo');
