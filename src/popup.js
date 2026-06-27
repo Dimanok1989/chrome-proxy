@@ -57,8 +57,29 @@ document.addEventListener('DOMContentLoaded', function() {
                 
                 if (response.enabled) {
                     settingsSection.style.display = 'block';
-                    statusMessage.textContent = `Прокси включен: ${response.host}:${response.port}`;
-                    statusMessage.className = 'status-message enabled';
+                    
+                    // Запрашиваем текущий статус для более точного отображения
+                    chrome.runtime.sendMessage({action: 'getCurrentStatus'}, function(statusResponse) {
+                        if (!chrome.runtime.lastError && statusResponse) {
+                            if (statusResponse.status === 'connected') {
+                                statusMessage.textContent = `Прокси включен и доступен: ${response.host}:${response.port}`;
+                                statusMessage.className = 'status-message enabled';
+                            } else if (statusResponse.status === 'unavailable') {
+                                statusMessage.textContent = `Прокси включен, но недоступен`;
+                                statusMessage.className = 'status-message disabled';
+                            } else if (statusResponse.status === 'checking') {
+                                statusMessage.textContent = 'Проверка доступности прокси...';
+                                statusMessage.className = 'status-message checking';
+                            } else {
+                                statusMessage.textContent = `Прокси включен: ${response.host}:${response.port}`;
+                                statusMessage.className = 'status-message enabled';
+                            }
+                        } else {
+                            // Fallback
+                            statusMessage.textContent = `Прокси включен: ${response.host}:${response.port}`;
+                            statusMessage.className = 'status-message enabled';
+                        }
+                    });
                 } else {
                     settingsSection.style.display = 'none';
                     statusMessage.textContent = 'Прокси отключен';
@@ -118,18 +139,19 @@ document.addEventListener('DOMContentLoaded', function() {
                         if (!chrome.runtime.lastError && statusResponse) {
                             // Обновляем статусное сообщение согласно реальному статусу иконки
                             if (statusResponse.status === 'connected') {
-                                // statusMessage.textContent = `Прокси включен и доступен: ${settings.host}:${settings.port}`;
                                 statusMessage.textContent = `Прокси включен и доступен: ${settings.host}:${settings.port}`;
                                 statusMessage.className = 'status-message enabled';
                             } else if (statusResponse.status === 'unavailable') {
-                                // statusMessage.textContent = `Прокси включен, но недоступен: ${settings.host}:${settings.port}`;
                                 statusMessage.textContent = `Прокси включен, но недоступен`;
                                 statusMessage.className = 'status-message disabled';
+                            } else if (statusResponse.status === 'checking') {
+                                // Если статус все еще "проверка", продолжаем показывать сообщение о проверке
+                                statusMessage.textContent = 'Проверка доступности прокси...';
+                                statusMessage.className = 'status-message checking';
                             }
                         } else {
                             // Fallback: если не получили статус, показываем базовое сообщение
                             if (settings.enabled) {
-                                // statusMessage.textContent = `Прокси включен: ${settings.host}:${settings.port}`;
                                 statusMessage.textContent = `Прокси включен`;
                                 statusMessage.className = 'status-message enabled';
                             }
@@ -220,25 +242,29 @@ document.addEventListener('DOMContentLoaded', function() {
           });
         return true; // Асинхронный ответ
       } else if (request.action === 'periodicStatusUpdate') {
-        // Обновление статуса при периодической проверке
-        chrome.runtime.sendMessage({action: 'loadSettings'}, (loadedSettings) => {
-          if (!chrome.runtime.lastError && loadedSettings && loadedSettings.enabled) {
-            const currentStatus = statusMessage.textContent;
-            const isChecking = currentStatus.includes('Проверка доступности');
-            
-            if (!isChecking) {
-              // Обновляем статус только если не в процессе первичной проверки
-              if (request.status === 'connected') {
-                statusMessage.textContent = `Прокси включен и доступен: ${loadedSettings.host}:${loadedSettings.port}`;
-                statusMessage.className = 'status-message enabled';
-              } else if (request.status === 'unavailable') {
-                statusMessage.textContent = `Прокси включен, но недоступен: ${loadedSettings.host}:${loadedSettings.port}`;
-                statusMessage.className = 'status-message disabled';
+          // Обновление статуса при периодической проверке
+          chrome.runtime.sendMessage({action: 'loadSettings'}, (loadedSettings) => {
+            if (!chrome.runtime.lastError && loadedSettings && loadedSettings.enabled) {
+              const currentStatus = statusMessage.textContent;
+              const isChecking = currentStatus.includes('Проверка доступности');
+              
+              if (!isChecking || request.status !== 'checking') {
+                // Обновляем статус только если не в процессе первичной проверки или если это не статус checking
+                if (request.status === 'connected') {
+                  statusMessage.textContent = `Прокси включен и доступен: ${loadedSettings.host}:${loadedSettings.port}`;
+                  statusMessage.className = 'status-message enabled';
+                } else if (request.status === 'unavailable') {
+                  statusMessage.textContent = `Прокси включен, но недоступен: ${loadedSettings.host}:${loadedSettings.port}`;
+                  statusMessage.className = 'status-message disabled';
+                } else if (request.status === 'checking') {
+                  // Если статус checking, это может означать перезапуск проверки
+                  statusMessage.textContent = 'Проверка доступности прокси...';
+                  statusMessage.className = 'status-message checking';
+                }
               }
             }
-          }
-        });
-      }
+          });
+        }
     });
   
     // Функция для тестирования соединения с прокси-сервером
