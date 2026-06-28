@@ -87,6 +87,11 @@ input:checked + .slider:before {
     border-top: 1px solid #eee;
 }
 
+.bypass-toggle {
+    margin-top: 5px;
+    margin-bottom: 0;
+}
+
 .input-group {
     margin-bottom: 10px;
 }

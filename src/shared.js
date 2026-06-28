@@ -35,8 +35,22 @@ const ICONS = {
 const DEFAULT_SETTINGS = {
   host: '',
   port: '',
-  enabled: false
+  enabled: false,
+  bypassRuDomains: false
 };
+
+const BASE_BYPASS_LIST = ['localhost', '127.0.0.1'];
+const RU_BYPASS_PATTERNS = ['*.ru'];
+
+function buildBypassList(settings) {
+  const bypassList = [...BASE_BYPASS_LIST];
+
+  if (settings?.bypassRuDomains) {
+    bypassList.push(...RU_BYPASS_PATTERNS);
+  }
+
+  return bypassList;
+}
 
 function validateProxySettings(host, port) {
   if (!host || host.trim() === '') {
@@ -60,14 +74,12 @@ function validateProxySettings(host, port) {
   return true;
 }
 
-function getStatusMessage(status, host, port) {
+function getStatusMessage(status) {
   switch (status) {
     case PROXY_STATUS.CONNECTED:
-      return `Прокси включен и доступен: ${host}:${port}`;
+      return 'Прокси включен и доступен';
     case PROXY_STATUS.UNAVAILABLE:
-      return host && port
-        ? `Прокси включен, но недоступен: ${host}:${port}`
-        : 'Прокси включен, но недоступен';
+      return 'Прокси включен, но недоступен';
     case PROXY_STATUS.CHECKING:
       return 'Проверка доступности прокси...';
     case PROXY_STATUS.DISABLED:

@@ -28,6 +28,14 @@
                 <label for="proxyPort">Порт прокси-сервера:</label>
                 <input type="number" id="proxyPort" placeholder="8080" min="1" max="65535">
             </div>
+
+            <div class="toggle-section bypass-toggle">
+                <label class="switch">
+                    <input type="checkbox" id="bypassRuToggle">
+                    <span class="slider"></span>
+                </label>
+                <label for="bypassRuToggle" class="toggle-label">Домены *.ru — напрямую</label>
+            </div>
             
             <button id="saveButton" class="save-btn">Сохранить настройки</button>
         </div>

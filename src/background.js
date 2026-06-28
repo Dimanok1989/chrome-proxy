@@ -84,7 +84,7 @@ function applyProxySettings(settings) {
             host: settings.host,
             port: parseInt(settings.port, 10)
           },
-          bypassList: ['localhost', '127.0.0.1']
+          bypassList: buildBypassList(settings)
         }
       };
 

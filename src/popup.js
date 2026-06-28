@@ -17,6 +17,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const settingsSection = document.getElementById('settingsSection');
     const proxyHost = document.getElementById('proxyHost');
     const proxyPort = document.getElementById('proxyPort');
+    const bypassRuToggle = document.getElementById('bypassRuToggle');
     const saveButton = document.getElementById('saveButton');
     const statusMessage = document.getElementById('statusMessage');
 
@@ -32,17 +33,19 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 
     saveButton.addEventListener('click', saveSettings);
+    bypassRuToggle.addEventListener('change', saveSettings);
 
     function getCurrentSettings() {
         return {
             enabled: proxyToggle.checked,
             host: proxyHost.value.trim(),
-            port: proxyPort.value.trim()
+            port: proxyPort.value.trim(),
+            bypassRuDomains: bypassRuToggle.checked
         };
     }
 
-    function renderStatus(status, settings) {
-        statusMessage.textContent = getStatusMessage(status, settings?.host, settings?.port);
+    function renderStatus(status) {
+        statusMessage.textContent = getStatusMessage(status);
         statusMessage.className = getStatusClassName(status);
     }
 
@@ -63,8 +66,9 @@ document.addEventListener('DOMContentLoaded', function() {
             proxyToggle.checked = settings.enabled;
             proxyHost.value = settings.host || '';
             proxyPort.value = settings.port || '';
+            bypassRuToggle.checked = Boolean(settings.bypassRuDomains);
             settingsSection.style.display = settings.enabled ? 'block' : 'none';
-            renderStatus(response.status, settings);
+            renderStatus(response.status);
         });
     }
 
@@ -79,7 +83,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 return;
             }
 
-            renderStatus(PROXY_STATUS.CHECKING, settings);
+            renderStatus(PROXY_STATUS.CHECKING);
         }
 
         saveSettingsToStorage(settings);
@@ -98,7 +102,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 return;
             }
 
-            renderStatus(response.status, settings);
+            renderStatus(response.status);
         });
     }
 
@@ -118,7 +122,6 @@ document.addEventListener('DOMContentLoaded', function() {
             return;
         }
 
-        const settings = request.settings || getCurrentSettings();
-        renderStatus(request.status, settings);
+        renderStatus(request.status);
     });
 });
