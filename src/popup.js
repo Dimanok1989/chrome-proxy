@@ -50,6 +50,8 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function loadSettings() {
+        renderStatus(PROXY_STATUS.CHECKING);
+
         chrome.runtime.sendMessage({ action: 'loadState' }, function(response) {
             if (chrome.runtime.lastError) {
                 console.warn('Ошибка загрузки настроек:', chrome.runtime.lastError.message);
