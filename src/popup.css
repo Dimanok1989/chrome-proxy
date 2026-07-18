@@ -146,6 +146,12 @@ input:checked + .slider:before {
 }
 
 .status-message.disabled {
+    background-color: #ececec;
+    color: #616161;
+}
+
+.status-message.unavailable,
+.status-message.error {
     background-color: #fce4ec;
     color: #c62828;
 }

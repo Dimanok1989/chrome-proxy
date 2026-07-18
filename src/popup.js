@@ -56,7 +56,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (chrome.runtime.lastError) {
                 console.warn('Ошибка загрузки настроек:', chrome.runtime.lastError.message);
                 statusMessage.textContent = 'Ошибка загрузки настроек';
-                statusMessage.className = 'status-message disabled';
+                statusMessage.className = 'status-message error';
                 return;
             }
 
@@ -70,7 +70,7 @@ document.addEventListener('DOMContentLoaded', function() {
             proxyPort.value = settings.port || '';
             bypassRuToggle.checked = Boolean(settings.bypassRuDomains);
             settingsSection.style.display = settings.enabled ? 'block' : 'none';
-            renderStatus(response.status);
+            renderStatus(isProxyConfigured(settings) ? response.status : PROXY_STATUS.DISABLED);
         });
     }
 
@@ -81,11 +81,13 @@ document.addEventListener('DOMContentLoaded', function() {
             const validationResult = validateProxySettings(settings.host, settings.port);
             if (validationResult !== true) {
                 statusMessage.textContent = validationResult;
-                statusMessage.className = 'status-message disabled';
+                statusMessage.className = 'status-message error';
                 return;
             }
 
             renderStatus(PROXY_STATUS.CHECKING);
+        } else {
+            renderStatus(PROXY_STATUS.DISABLED);
         }
 
         saveSettingsToStorage(settings);
@@ -121,6 +123,11 @@ document.addEventListener('DOMContentLoaded', function() {
 
     chrome.runtime.onMessage.addListener((request) => {
         if (request.action !== 'statusChanged') {
+            return;
+        }
+
+        if (!proxyToggle.checked) {
+            renderStatus(PROXY_STATUS.DISABLED);
             return;
         }
 

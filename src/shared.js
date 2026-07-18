@@ -11,24 +11,24 @@ const PERIODIC_CHECK_INTERVAL_MS = 10000;
 
 const ICONS = {
   [PROXY_STATUS.DISABLED]: {
-    16: 'src/icons/icon16.png',
-    48: 'src/icons/icon48.png',
-    128: 'src/icons/icon128.png'
+    16: 'src/icons/icon16-off.png',
+    48: 'src/icons/icon48-off.png',
+    128: 'src/icons/icon128-off.png'
   },
   [PROXY_STATUS.CONNECTED]: {
-    16: 'src/icons/icon16-green.png',
-    48: 'src/icons/icon48-green.png',
-    128: 'src/icons/icon128-green.png'
+    16: 'src/icons/icon16-success.png',
+    48: 'src/icons/icon48-success.png',
+    128: 'src/icons/icon128-success.png'
   },
   [PROXY_STATUS.UNAVAILABLE]: {
-    16: 'src/icons/icon16-red.png',
-    48: 'src/icons/icon48-red.png',
-    128: 'src/icons/icon128-red.png'
+    16: 'src/icons/icon16-error.png',
+    48: 'src/icons/icon48-error.png',
+    128: 'src/icons/icon128-error.png'
   },
   [PROXY_STATUS.CHECKING]: {
-    16: 'src/icons/icon16-gray.png',
-    48: 'src/icons/icon48-gray.png',
-    128: 'src/icons/icon128-gray.png'
+    16: 'src/icons/icon16-off.png',
+    48: 'src/icons/icon48-off.png',
+    128: 'src/icons/icon128-off.png'
   }
 };
 
@@ -95,6 +95,7 @@ function getStatusClassName(status) {
     case PROXY_STATUS.CHECKING:
       return 'status-message checking';
     case PROXY_STATUS.UNAVAILABLE:
+      return 'status-message unavailable';
     case PROXY_STATUS.DISABLED:
     default:
       return 'status-message disabled';

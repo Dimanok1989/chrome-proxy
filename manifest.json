@@ -18,8 +18,8 @@
     "default_title": "Proxy Settings"
   },
   "icons": {
-    "16": "src/icons/icon16.png",
-    "48": "src/icons/icon48.png",
-    "128": "src/icons/icon128.png"
+    "16": "src/icons/icon16-off.png",
+    "48": "src/icons/icon48-off.png",
+    "128": "src/icons/icon128-off.png"
   }
 }

@@ -97,6 +97,14 @@ function applyProxySettings(settings) {
   });
 }
 
+async function resetToDisabledState() {
+  stopPeriodicStatusCheck();
+  lastKnownSettings = null;
+  isCheckingProxy = false;
+  await updateExtensionIcon(PROXY_STATUS.DISABLED);
+  return PROXY_STATUS.DISABLED;
+}
+
 async function updateExtensionIcon(status) {
   await ensureIconsReady();
 
@@ -138,8 +146,7 @@ function notifyStatusChange(status, settings) {
 
 async function updateProxyStatus(settings, checkAvailability = false, fromPeriodicCheck = false) {
   if (!isProxyConfigured(settings)) {
-    await updateExtensionIcon(PROXY_STATUS.DISABLED);
-    return PROXY_STATUS.DISABLED;
+    return resetToDisabledState();
   }
 
   if (!checkAvailability) {
@@ -148,7 +155,7 @@ async function updateProxyStatus(settings, checkAvailability = false, fromPeriod
   }
 
   if (isCheckingProxy) {
-    return currentProxyStatus;
+    return isProxyConfigured(lastKnownSettings) ? currentProxyStatus : resetToDisabledState();
   }
 
   if (!fromPeriodicCheck && currentProxyStatus !== PROXY_STATUS.CHECKING) {
@@ -160,6 +167,11 @@ async function updateProxyStatus(settings, checkAvailability = false, fromPeriod
 
   try {
     const isAvailable = await testProxyAvailability();
+
+    if (!isProxyConfigured(lastKnownSettings)) {
+      return resetToDisabledState();
+    }
+
     const newStatus = isAvailable ? PROXY_STATUS.CONNECTED : PROXY_STATUS.UNAVAILABLE;
 
     if (currentProxyStatus !== newStatus) {
@@ -188,8 +200,7 @@ async function handleSaveSettings(settings) {
   }
 
   stopPeriodicStatusCheck();
-  lastKnownSettings = null;
-  await updateExtensionIcon(PROXY_STATUS.DISABLED);
+  await resetToDisabledState();
   return { success: true, status: PROXY_STATUS.DISABLED };
 }
 
@@ -209,14 +220,17 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       await initExtension();
 
       const settings = await loadSettingsAsync();
-      let status = currentProxyStatus;
 
-      if (isProxyConfigured(settings)) {
-        lastKnownSettings = settings;
-        status = await updateProxyStatus(settings, true);
-        if (status === PROXY_STATUS.UNAVAILABLE || status === PROXY_STATUS.CHECKING) {
-          startPeriodicStatusCheck();
-        }
+      if (!isProxyConfigured(settings)) {
+        const status = await resetToDisabledState();
+        sendResponse({ settings, status });
+        return;
+      }
+
+      lastKnownSettings = settings;
+      const status = await updateProxyStatus(settings, true);
+      if (status === PROXY_STATUS.UNAVAILABLE || status === PROXY_STATUS.CHECKING) {
+        startPeriodicStatusCheck();
       }
 
       sendResponse({ settings, status });
@@ -293,10 +307,8 @@ async function refreshState(checkAvailability = false) {
   await applyProxySettings(settings);
 
   if (!isProxyConfigured(settings)) {
-    stopPeriodicStatusCheck();
-    lastKnownSettings = null;
-    await updateExtensionIcon(PROXY_STATUS.DISABLED);
-    return { settings, status: PROXY_STATUS.DISABLED };
+    const status = await resetToDisabledState();
+    return { settings, status };
   }
 
   lastKnownSettings = settings;
