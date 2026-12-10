@@ -9,28 +9,12 @@ const CHECK_URL = 'https://www.gstatic.com/generate_204';
 const CHECK_TIMEOUT_MS = 5000;
 const PERIODIC_CHECK_INTERVAL_MS = 10000;
 
-const ICONS = {
-  [PROXY_STATUS.DISABLED]: {
-    16: 'src/icons/icon16-off.png',
-    48: 'src/icons/icon48-off.png',
-    128: 'src/icons/icon128-off.png'
-  },
-  [PROXY_STATUS.CONNECTED]: {
-    16: 'src/icons/icon16-success.png',
-    48: 'src/icons/icon48-success.png',
-    128: 'src/icons/icon128-success.png'
-  },
-  [PROXY_STATUS.UNAVAILABLE]: {
-    16: 'src/icons/icon16-error.png',
-    48: 'src/icons/icon48-error.png',
-    128: 'src/icons/icon128-error.png'
-  },
-  [PROXY_STATUS.CHECKING]: {
-    16: 'src/icons/icon16-off.png',
-    48: 'src/icons/icon48-off.png',
-    128: 'src/icons/icon128-off.png'
-  }
-};
+const ICONS = Object.fromEntries(Object.values(PROXY_STATUS).map((status) => [
+  status,
+  Object.fromEntries([16, 32, 48, 128].map((size) => [
+    size, `src/icons/${status}-${size}.png`
+  ]))
+]));
 
 const DEFAULT_SETTINGS = {
   host: '',
@@ -53,7 +37,7 @@ function buildBypassList(settings) {
 }
 
 function validateProxySettings(host, port) {
-  if (!host || host.trim() === '') {
+  if (typeof host !== 'string' || !host.trim()) {
     return 'Укажите хост прокси-сервера';
   }
 
@@ -62,12 +46,12 @@ function validateProxySettings(host, port) {
     return 'Некорректный формат хоста';
   }
 
-  if (!port || port.trim() === '') {
+  if (port == null || !String(port).trim()) {
     return 'Укажите порт прокси-сервера';
   }
 
-  const portNum = parseInt(port, 10);
-  if (isNaN(portNum) || portNum < 1 || portNum > 65535) {
+  const portNum = Number(port);
+  if (!/^\d+$/.test(String(port)) || portNum < 1 || portNum > 65535) {
     return 'Порт должен быть числом от 1 до 65535';
   }
 
@@ -103,7 +87,17 @@ function getStatusClassName(status) {
 }
 
 function isProxyConfigured(settings) {
-  return Boolean(settings?.enabled && settings.host && settings.port);
+  return settings?.enabled === true && validateProxySettings(settings.host, settings.port) === true;
+}
+
+function normalizeSettings(settings) {
+  return {
+    ...DEFAULT_SETTINGS,
+    host: typeof settings?.host === 'string' ? settings.host.trim() : '',
+    port: ['string', 'number'].includes(typeof settings?.port) ? String(settings.port).trim() : '',
+    enabled: settings?.enabled === true,
+    bypassRuDomains: settings?.bypassRuDomains === true
+  };
 }
 
 async function testProxyAvailability() {
@@ -112,11 +106,12 @@ async function testProxyAvailability() {
 
   try {
     const response = await fetch(CHECK_URL, {
-      method: 'HEAD',
+      redirect: 'error',
+      credentials: 'omit',
       cache: 'no-store',
       signal: controller.signal
     });
-    return response.ok || response.status === 204;
+    return response.status === 204;
   } catch (error) {
     return false;
   } finally {

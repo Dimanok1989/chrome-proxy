@@ -21,6 +21,11 @@ document.addEventListener('DOMContentLoaded', function() {
     const saveButton = document.getElementById('saveButton');
     const statusMessage = document.getElementById('statusMessage');
 
+    let revision = 0;
+    let pendingSave = false;
+    let saveTimer;
+    const controls = [proxyToggle, proxyHost, proxyPort, bypassRuToggle, saveButton];
+
     loadSettings();
 
     proxyToggle.addEventListener('change', function() {
@@ -49,32 +54,41 @@ document.addEventListener('DOMContentLoaded', function() {
         statusMessage.className = getStatusClassName(status);
     }
 
+    function renderSettings(settings) {
+        proxyToggle.checked = settings.enabled;
+        proxyHost.value = settings.host;
+        proxyPort.value = settings.port;
+        bypassRuToggle.checked = settings.bypassRuDomains;
+        settingsSection.style.display = settings.enabled ? 'block' : 'none';
+    }
+
+    function renderError(message) {
+        statusMessage.textContent = message;
+        statusMessage.className = 'status-message error';
+    }
+
     function loadSettings() {
+        controls.forEach((control) => { control.disabled = true; });
         renderStatus(PROXY_STATUS.CHECKING);
 
         chrome.runtime.sendMessage({ action: 'loadState' }, function(response) {
-            if (chrome.runtime.lastError) {
-                console.warn('Ошибка загрузки настроек:', chrome.runtime.lastError.message);
-                statusMessage.textContent = 'Ошибка загрузки настроек';
-                statusMessage.className = 'status-message error';
+            const error = chrome.runtime.lastError;
+            controls.forEach((control) => { control.disabled = false; });
+            if (response?.settings) {
+                renderSettings(response.settings);
+            }
+            if (error || !response?.success) {
+                renderError(error?.message || response?.error || 'Ошибка загрузки настроек');
                 return;
             }
-
-            if (!response?.settings) {
-                return;
-            }
-
-            const settings = response.settings;
-            proxyToggle.checked = settings.enabled;
-            proxyHost.value = settings.host || '';
-            proxyPort.value = settings.port || '';
-            bypassRuToggle.checked = Boolean(settings.bypassRuDomains);
-            settingsSection.style.display = settings.enabled ? 'block' : 'none';
-            renderStatus(isProxyConfigured(settings) ? response.status : PROXY_STATUS.DISABLED);
+            renderStatus(response.status);
         });
     }
 
     function saveSettings() {
+        clearTimeout(saveTimer);
+        const requestRevision = ++revision;
+        pendingSave = false;
         const settings = getCurrentSettings();
 
         if (settings.enabled) {
@@ -90,47 +104,42 @@ document.addEventListener('DOMContentLoaded', function() {
             renderStatus(PROXY_STATUS.DISABLED);
         }
 
-        saveSettingsToStorage(settings);
-    }
-
-    function saveSettingsToStorage(settings) {
+        pendingSave = true;
         chrome.runtime.sendMessage({ action: 'saveSettings', settings }, function(response) {
-            if (chrome.runtime.lastError) {
-                console.warn('Ошибка сохранения настроек:', chrome.runtime.lastError.message);
-                alert('Ошибка сохранения настроек: ' + chrome.runtime.lastError.message);
+            const error = chrome.runtime.lastError;
+            if (requestRevision !== revision) {
                 return;
             }
-
-            if (!response?.success) {
-                alert('Ошибка при сохранении настроек');
+            pendingSave = false;
+            if (error || !response?.success) {
+                if (response?.settings) {
+                    renderSettings(response.settings);
+                }
+                renderError(error?.message || response?.error || 'Ошибка сохранения настроек');
                 return;
             }
-
             renderStatus(response.status);
         });
     }
 
-    proxyHost.addEventListener('input', debounce(saveSettings, 1000));
-    proxyPort.addEventListener('input', debounce(saveSettings, 1000));
-
-    function debounce(func, wait) {
-        let timeout;
-        return function executedFunction(...args) {
-            clearTimeout(timeout);
-            timeout = setTimeout(() => func(...args), wait);
-        };
+    function scheduleSave() {
+        revision++;
+        pendingSave = false;
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(saveSettings, 1000);
     }
 
+    proxyHost.addEventListener('input', scheduleSave);
+    proxyPort.addEventListener('input', scheduleSave);
+
     chrome.runtime.onMessage.addListener((request) => {
-        if (request.action !== 'statusChanged') {
+        if (request.action !== 'statusChanged' || pendingSave || controls[0].disabled) {
             return;
         }
 
-        if (!proxyToggle.checked) {
-            renderStatus(PROXY_STATUS.DISABLED);
-            return;
+        const draft = getCurrentSettings();
+        if (Object.entries(draft).every(([key, value]) => request.settings?.[key] === value)) {
+            renderStatus(request.status);
         }
-
-        renderStatus(request.status);
     });
 });

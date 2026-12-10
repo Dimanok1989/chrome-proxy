@@ -1,336 +1,207 @@
 importScripts(chrome.runtime.getURL('src/shared.js'));
+importScripts(chrome.runtime.getURL('src/auth.js'));
 
-let currentProxyStatus = PROXY_STATUS.DISABLED;
-let statusCheckInterval = null;
-let lastKnownSettings = null;
-let isCheckingProxy = false;
-let initPromise = null;
-const iconImageDataCache = {};
+const CHECK_ALARM = 'proxy-health';
+let settings = { ...DEFAULT_SETTINGS };
+let status = PROXY_STATUS.DISABLED;
+let initialized = false;
+let queue = Promise.resolve();
 
-function clearProxySettings() {
-  return new Promise((resolve) => chrome.proxy.settings.clear({}, resolve));
+// Proxy settings, storage and probe results must be processed in order.
+function enqueue(operation) {
+  const result = queue.then(operation);
+  queue = result.catch((error) => console.error('Ошибка управления прокси:', error));
+  return result;
 }
 
-async function loadIconImageData(relativePath) {
-  const response = await fetch(chrome.runtime.getURL(relativePath));
-  if (!response.ok) {
-    throw new Error(`Failed to load icon: ${relativePath}`);
+function chromeCall(api, method, ...args) {
+  return new Promise((resolve, reject) => {
+    api[method](...args, (result) => {
+      const error = chrome.runtime.lastError;
+      if (error) {
+        reject(new Error(error.message));
+      } else {
+        resolve(result);
+      }
+    });
+  });
+}
+
+function readEffectiveProxy() {
+  return chromeCall(chrome.proxy.settings, 'get', { incognito: false });
+}
+
+function matchesProxy(effective, expected) {
+  const rules = effective.value?.rules;
+  return effective.levelOfControl === 'controlled_by_this_extension'
+    && effective.value?.mode === 'fixed_servers'
+    && [rules?.proxyForHttp, rules?.proxyForHttps].every((server) =>
+      server?.host?.toLowerCase() === expected.host.toLowerCase()
+      && server.port === Number(expected.port)
+      && (server.scheme ?? 'http') === 'http')
+    && [...(rules?.bypassList ?? [])].sort().join(',') === buildBypassList(expected).sort().join(',');
+}
+
+async function applyProxySettings(nextSettings) {
+  if (!isProxyConfigured(nextSettings)) {
+    await chromeCall(chrome.proxy.settings, 'clear', { scope: 'regular' });
+    if ((await readEffectiveProxy()).levelOfControl === 'controlled_by_this_extension') {
+      throw new Error('Chrome не отключил прокси расширения');
+    }
+    return;
   }
 
-  const blob = await response.blob();
-  const bitmap = await createImageBitmap(blob);
-  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-  const context = canvas.getContext('2d');
-  context.drawImage(bitmap, 0, 0);
-  return context.getImageData(0, 0, bitmap.width, bitmap.height);
-}
+  const effective = await readEffectiveProxy();
+  if (matchesProxy(effective, nextSettings)) {
+    return;
+  }
 
-async function preloadIcons() {
-  await clearProxySettings();
+  if (!['controllable_by_this_extension', 'controlled_by_this_extension'].includes(effective.levelOfControl)) {
+    throw new Error('Настройки прокси контролируются политикой Chrome или другим расширением');
+  }
 
-  for (const status of Object.values(PROXY_STATUS)) {
-    const paths = ICONS[status];
-    if (!paths) {
-      continue;
-    }
-
-    iconImageDataCache[status] = {};
-
-    for (const [size, path] of Object.entries(paths)) {
-      try {
-        iconImageDataCache[status][Number(size)] = await loadIconImageData(path);
-      } catch (error) {
-        console.error(`Ошибка предзагрузки иконки ${path}:`, error);
+  const server = { host: nextSettings.host, port: Number(nextSettings.port) };
+  await chromeCall(chrome.proxy.settings, 'set', {
+    scope: 'regular',
+    value: {
+      mode: 'fixed_servers',
+      rules: {
+        proxyForHttp: server,
+        proxyForHttps: server,
+        bypassList: buildBypassList(nextSettings)
       }
     }
-  }
-}
-
-function hasLoadedIcons() {
-  const disabledIcons = iconImageDataCache[PROXY_STATUS.DISABLED];
-  return Boolean(disabledIcons && disabledIcons[16]);
-}
-
-let iconsReady = preloadIcons();
-
-async function ensureIconsReady() {
-  if (!hasLoadedIcons()) {
-    iconsReady = preloadIcons();
-  }
-
-  await iconsReady;
-}
-
-function saveProxySettings(proxySettings) {
-  chrome.storage.local.set({ proxySettings });
-}
-
-function loadProxySettings(callback) {
-  chrome.storage.local.get(['proxySettings'], (result) => {
-    callback(result.proxySettings || { ...DEFAULT_SETTINGS });
   });
+
+  if (!matchesProxy(await readEffectiveProxy(), nextSettings)) {
+    throw new Error('Chrome не применил выбранные настройки прокси');
+  }
 }
 
-function applyProxySettings(settings) {
-  return new Promise((resolve) => {
-    if (isProxyConfigured(settings)) {
-      const config = {
-        mode: 'fixed_servers',
-        rules: {
-          proxyForHttp: {
-            host: settings.host,
-            port: parseInt(settings.port, 10)
-          },
-          proxyForHttps: {
-            host: settings.host,
-            port: parseInt(settings.port, 10)
-          },
-          bypassList: buildBypassList(settings)
-        }
-      };
-
-      chrome.proxy.settings.set({ value: config, scope: 'regular' }, resolve);
-      return;
+async function publishStatus(nextStatus) {
+  status = nextStatus;
+  chromeCall(chrome.runtime, 'sendMessage', { action: 'statusChanged', status, settings }).catch(() => {});
+  // Chromium loads icon paths relative to this service worker.
+  const path = Object.fromEntries(Object.entries(ICONS[status]).map(([size, icon]) => [
+    size, chrome.runtime.getURL(icon)
+  ]));
+  const presentation = await Promise.allSettled([
+    chromeCall(chrome.action, 'setIcon', { path }),
+    chromeCall(chrome.action, 'setTitle', { title: getStatusMessage(status) })
+  ]);
+  for (const result of presentation) {
+    if (result.status === 'rejected') {
+      console.warn('Ошибка обновления значка:', result.reason);
     }
-
-    chrome.proxy.settings.clear({}, resolve);
-  });
+  }
 }
 
-async function resetToDisabledState() {
-  stopPeriodicStatusCheck();
-  lastKnownSettings = null;
-  isCheckingProxy = false;
-  await updateExtensionIcon(PROXY_STATUS.DISABLED);
-  return PROXY_STATUS.DISABLED;
+async function syncAlarm() {
+  if (!settings.enabled) {
+    await chromeCall(chrome.alarms, 'clear', CHECK_ALARM);
+  } else if (!(await chromeCall(chrome.alarms, 'get', CHECK_ALARM))) {
+    await chrome.alarms.create(CHECK_ALARM, { periodInMinutes: 1 });
+  }
 }
 
-async function updateExtensionIcon(status) {
-  await ensureIconsReady();
-
-  if (status === currentProxyStatus) {
+async function refreshStatus(showChecking = false) {
+  if (!settings.enabled) {
+    await publishStatus(PROXY_STATUS.DISABLED);
     return;
   }
 
-  const previousStatus = currentProxyStatus;
-  currentProxyStatus = status;
-
-  if (status === PROXY_STATUS.DISABLED) {
-    stopPeriodicStatusCheck();
-  } else if (status === PROXY_STATUS.UNAVAILABLE) {
-    startPeriodicStatusCheck();
-  } else if (status === PROXY_STATUS.CONNECTED && previousStatus !== PROXY_STATUS.CONNECTED) {
-    stopPeriodicStatusCheck();
-  }
-
-  const imageData = iconImageDataCache[status] || iconImageDataCache[PROXY_STATUS.DISABLED];
-  if (!imageData || !imageData[16]) {
-    console.error('Иконки для статуса не загружены:', status);
-    return;
-  }
-
+  let available = false;
   try {
-    await chrome.action.setIcon({ imageData });
+    await applyProxySettings(settings);
+    if (showChecking) {
+      await publishStatus(PROXY_STATUS.CHECKING);
+    }
+    available = isProxyConfigured(settings)
+      && await testProxyAvailability()
+      && matchesProxy(await readEffectiveProxy(), settings);
   } catch (error) {
-    console.error('Ошибка установки иконки:', error);
+    console.warn('Прокси недоступен:', error);
   }
+  await publishStatus(available ? PROXY_STATUS.CONNECTED : PROXY_STATUS.UNAVAILABLE);
 }
 
-function notifyStatusChange(status, settings) {
-  chrome.runtime.sendMessage({
-    action: 'statusChanged',
-    status,
-    settings
-  }).catch(() => {});
+async function initialize() {
+  if (initialized) {
+    return;
+  }
+
+  const stored = await chromeCall(chrome.storage.local, 'get', 'proxySettings');
+  settings = normalizeSettings(stored.proxySettings);
+  await syncAlarm();
+  if (!settings.enabled) {
+    await applyProxySettings(settings);
+  }
+  await refreshStatus(true);
+  initialized = true;
 }
 
-async function updateProxyStatus(settings, checkAvailability = false, fromPeriodicCheck = false) {
-  if (!isProxyConfigured(settings)) {
-    return resetToDisabledState();
+async function saveSettings(requestedSettings) {
+  await initialize();
+  const nextSettings = normalizeSettings(requestedSettings);
+  if (nextSettings.enabled && !isProxyConfigured(nextSettings)) {
+    throw new Error(validateProxySettings(nextSettings.host, nextSettings.port));
   }
 
-  if (!checkAvailability) {
-    await updateExtensionIcon(PROXY_STATUS.CONNECTED);
-    return PROXY_STATUS.CONNECTED;
-  }
-
-  if (isCheckingProxy) {
-    return isProxyConfigured(lastKnownSettings) ? currentProxyStatus : resetToDisabledState();
-  }
-
-  if (!fromPeriodicCheck && currentProxyStatus !== PROXY_STATUS.CHECKING) {
-    await updateExtensionIcon(PROXY_STATUS.CHECKING);
-    notifyStatusChange(PROXY_STATUS.CHECKING, settings);
-  }
-
-  isCheckingProxy = true;
-
+  await publishStatus(PROXY_STATUS.CHECKING);
   try {
-    const isAvailable = await testProxyAvailability();
-
-    if (!isProxyConfigured(lastKnownSettings)) {
-      return resetToDisabledState();
+    await applyProxySettings(nextSettings);
+    await chromeCall(chrome.storage.local, 'set', { proxySettings: nextSettings });
+  } catch (error) {
+    try {
+      await applyProxySettings(settings);
+    } catch (rollbackError) {
+      console.error('Ошибка восстановления настроек прокси:', rollbackError);
     }
-
-    const newStatus = isAvailable ? PROXY_STATUS.CONNECTED : PROXY_STATUS.UNAVAILABLE;
-
-    if (currentProxyStatus !== newStatus) {
-      await updateExtensionIcon(newStatus);
-    }
-
-    notifyStatusChange(newStatus, settings);
-    return newStatus;
-  } finally {
-    isCheckingProxy = false;
-  }
-}
-
-async function handleSaveSettings(settings) {
-  await ensureIconsReady();
-  saveProxySettings(settings);
-  await applyProxySettings(settings);
-
-  if (settings.enabled) {
-    lastKnownSettings = settings;
-    const status = await updateProxyStatus(settings, true);
-    if (status === PROXY_STATUS.UNAVAILABLE || status === PROXY_STATUS.CHECKING) {
-      startPeriodicStatusCheck();
-    }
-    return { success: true, status };
+    await refreshStatus();
+    throw error;
   }
 
-  stopPeriodicStatusCheck();
-  await resetToDisabledState();
-  return { success: true, status: PROXY_STATUS.DISABLED };
+  settings = nextSettings;
+  await syncAlarm().catch((error) => console.warn('Ошибка планирования проверки прокси:', error));
+  await refreshStatus();
+  return { success: true, settings, status };
 }
 
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-  if (request.action === 'saveSettings') {
-    handleSaveSettings(request.settings)
-      .then(sendResponse)
-      .catch((error) => {
-        console.error('Ошибка сохранения настроек:', error);
-        sendResponse({ success: false, status: currentProxyStatus });
-      });
-    return true;
+  if (request?.action !== 'loadState' && request?.action !== 'saveSettings') {
+    return false;
   }
-
-  if (request.action === 'loadState') {
-    (async () => {
-      await initExtension();
-
-      const settings = await loadSettingsAsync();
-
-      if (!isProxyConfigured(settings)) {
-        const status = await resetToDisabledState();
-        sendResponse({ settings, status });
-        return;
-      }
-
-      lastKnownSettings = settings;
-      const status = await updateProxyStatus(settings, true);
-      if (status === PROXY_STATUS.UNAVAILABLE || status === PROXY_STATUS.CHECKING) {
-        startPeriodicStatusCheck();
-      }
-
-      sendResponse({ settings, status });
-    })().catch((error) => {
-      console.error('Ошибка загрузки состояния:', error);
-      sendResponse({ settings: { ...DEFAULT_SETTINGS }, status: PROXY_STATUS.DISABLED });
-    });
-    return true;
-  }
-
-  return false;
+  enqueue(async () => {
+    if (request.action === 'saveSettings') {
+      return saveSettings(request.settings);
+    }
+    const alreadyInitialized = initialized;
+    await initialize();
+    if (alreadyInitialized) {
+      await refreshStatus(true);
+    }
+    return { success: true, settings, status };
+  }).then(sendResponse, (error) => {
+    sendResponse({ success: false, error: error.message, settings, status });
+  });
+  return true;
 });
 
-function runPeriodicCheck() {
-  if (currentProxyStatus !== PROXY_STATUS.UNAVAILABLE && currentProxyStatus !== PROXY_STATUS.CHECKING) {
-    stopPeriodicStatusCheck();
-    return;
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === CHECK_ALARM) {
+    enqueue(async () => {
+      if (initialized) {
+        await refreshStatus();
+      } else {
+        await initialize();
+      }
+    }).catch(() => {});
   }
+});
 
-  const settings = lastKnownSettings;
-  if (!isProxyConfigured(settings)) {
-    stopPeriodicStatusCheck();
-    return;
-  }
-
-  updateProxyStatus(settings, true, true);
+function restore() {
+  enqueue(initialize).catch(() => {});
 }
 
-function startPeriodicStatusCheck() {
-  if (statusCheckInterval || currentProxyStatus === PROXY_STATUS.CONNECTED) {
-    return;
-  }
-
-  const startInterval = (settings) => {
-    if (!isProxyConfigured(settings)) {
-      return;
-    }
-
-    if (currentProxyStatus !== PROXY_STATUS.UNAVAILABLE && currentProxyStatus !== PROXY_STATUS.CHECKING) {
-      return;
-    }
-
-    lastKnownSettings = settings;
-    statusCheckInterval = setInterval(runPeriodicCheck, PERIODIC_CHECK_INTERVAL_MS);
-  };
-
-  if (lastKnownSettings && isProxyConfigured(lastKnownSettings)) {
-    startInterval(lastKnownSettings);
-    return;
-  }
-
-  loadProxySettings(startInterval);
-}
-
-function stopPeriodicStatusCheck() {
-  if (!statusCheckInterval) {
-    return;
-  }
-
-  clearInterval(statusCheckInterval);
-  statusCheckInterval = null;
-}
-
-function loadSettingsAsync() {
-  return new Promise((resolve) => {
-    loadProxySettings(resolve);
-  });
-}
-
-async function refreshState(checkAvailability = false) {
-  await ensureIconsReady();
-
-  const settings = await loadSettingsAsync();
-  await applyProxySettings(settings);
-
-  if (!isProxyConfigured(settings)) {
-    const status = await resetToDisabledState();
-    return { settings, status };
-  }
-
-  lastKnownSettings = settings;
-  const status = await updateProxyStatus(settings, checkAvailability);
-  if (status === PROXY_STATUS.UNAVAILABLE || status === PROXY_STATUS.CHECKING) {
-    startPeriodicStatusCheck();
-  }
-
-  return { settings, status };
-}
-
-function initExtension() {
-  if (!initPromise) {
-    initPromise = refreshState(true).catch((error) => {
-      initPromise = null;
-      throw error;
-    });
-  }
-
-  return initPromise;
-}
-
-chrome.runtime.onStartup.addListener(initExtension);
-chrome.runtime.onInstalled.addListener(initExtension);
-initExtension();
+chrome.runtime.onStartup.addListener(restore);
+chrome.runtime.onInstalled.addListener(restore);

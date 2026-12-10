@@ -1,25 +1,34 @@
 {
   "manifest_version": 3,
   "name": "Proxy Extension",
-  "version": "1.0",
+  "version": "1.1.0",
   "description": "Расширение для подключения к прокси-серверу и открытия сайтов через прокси",
   "permissions": [
     "proxy",
-    "storage"
+    "storage",
+    "alarms"
   ],
   "host_permissions": [
-    "https://www.gstatic.com/*"
+    "https://www.gstatic.com/*",
+    "https://api.kolgaev.ru/*"
   ],
   "background": {
     "service_worker": "src/background.js"
   },
   "action": {
     "default_popup": "src/popup.html",
-    "default_title": "Proxy Settings"
+    "default_title": "Прокси отключён",
+    "default_icon": {
+      "16": "src/icons/disabled-16.png",
+      "32": "src/icons/disabled-32.png",
+      "48": "src/icons/disabled-48.png",
+      "128": "src/icons/disabled-128.png"
+    }
   },
   "icons": {
-    "16": "src/icons/icon16-off.png",
-    "48": "src/icons/icon48-off.png",
-    "128": "src/icons/icon128-off.png"
+    "16": "src/icons/disabled-16.png",
+    "32": "src/icons/disabled-32.png",
+    "48": "src/icons/disabled-48.png",
+    "128": "src/icons/disabled-128.png"
   }
 }

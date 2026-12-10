@@ -8,7 +8,32 @@
 </head>
 <body>
     <div class="container">
-        <h2>Настройки прокси</h2>
+        <header class="popup-header">
+            <h2>Настройки прокси</h2>
+            <button type="button" id="authToggle" class="auth-toggle" aria-controls="authPanel" aria-expanded="false" disabled>
+                <span id="authLabel">Войти</span>
+                <img id="authAvatar" alt="" referrerpolicy="no-referrer" hidden>
+            </button>
+        </header>
+
+        <section id="authPanel" class="auth-panel" hidden>
+            <form id="authForm">
+                <div class="input-group">
+                    <label for="authLogin">Email или имя пользователя</label>
+                    <input id="authLogin" autocomplete="username" required>
+                </div>
+                <div class="input-group">
+                    <label for="authPassword">Пароль</label>
+                    <input type="password" id="authPassword" autocomplete="current-password" required>
+                </div>
+                <button class="save-btn">Войти</button>
+            </form>
+            <div id="authAccount" hidden>
+                <div id="authName"></div>
+                <button type="button" id="authLogout" class="save-btn">Выйти</button>
+            </div>
+            <p id="authMessage" role="status" hidden></p>
+        </section>
         
         <div class="toggle-section">
             <label class="switch">
@@ -49,5 +74,6 @@
 
     <script src="shared.js"></script>
     <script src="popup.js"></script>
+    <script src="auth-popup.js"></script>
 </body>
 </html>
